@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// SECURITY LIMITATION: this app has no authentication. Anyone who has the
+// project's public Firebase config can read every transaction and create new
+// ones (subject to the validation below). The Firebase config is NOT a secret
+// and does NOT provide access control. Add Firebase Authentication and scope
+// documents to request.auth.uid before using this with real data.
+// App Check can reduce abuse but is not a replacement for authorization.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Must mirror CATEGORIES in types/transaction.ts.
+    function validCategory(type, category) {
+      return (type == 'Saving'
+                && category in ['Salary', 'Allowance', 'Bonus', 'Investment', 'Other'])
+          || (type == 'Expense'
+                && category in ['Clothing', 'Food', 'Transportation', 'Entertainment', 'Games', 'Bills', 'Other']);
+    }
+
+    function validTransaction(data) {
+      return data.keys().hasAll(['type', 'category', 'amount', 'description', 'date', 'createdAt'])
+          && data.keys().hasOnly(['type', 'category', 'amount', 'description', 'date', 'createdAt'])
+          && data.type is string
+          && data.type in ['Saving', 'Expense']
+          && data.category is string
+          && validCategory(data.type, data.category)
+          && data.amount is number
+          && data.amount > 0
+          && data.amount < 1000000000000
+          && data.description is string
+          && data.description.size() >= 1
+          && data.description.size() <= 200
+          && data.date is timestamp
+          && data.createdAt == request.time;
+    }
+
+    match /transactions/{transactionId} {
+      allow read: if true;
+      allow create: if validTransaction(request.resource.data);
+      // Transactions are immutable for now.
+      allow update, delete: if false;
+    }
+
+    // Everything else is denied by default (no other match blocks).
+  }
+}
