@@ -17,9 +17,33 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const title = "Finance Tracker";
+const description = "Personal financial tracker by Zach Estrella";
+
+// Square image, so link previews use the small "summary" card to avoid cropping.
+const previewImage = {
+  url: "/img/piggy.png",
+  width: 1024,
+  height: 1024,
+  alt: "Piggy bank with a dollar coin",
+};
+
 export const metadata: Metadata = {
-  title: "Finance Tracker",
-  description: "Track your savings and expenses",
+  title,
+  description,
+  openGraph: {
+    title,
+    description,
+    siteName: title,
+    type: "website",
+    images: [previewImage],
+  },
+  twitter: {
+    card: "summary",
+    title,
+    description,
+    images: [previewImage],
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
