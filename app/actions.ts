@@ -1,5 +1,6 @@
 "use server";
 
+import { timingSafeEqual } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import {
   createTransaction,
@@ -7,6 +8,7 @@ import {
   TransactionNotFoundError,
   updateTransaction,
 } from "@/lib/transactions";
+import { passwordSchema } from "@/utils/passwordSchema";
 import {
   transactionFormSchema,
   transactionIdSchema,
@@ -14,6 +16,11 @@ import {
 } from "@/utils/transactionSchema";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
+
+export type VerifyPasswordResult =
+  | { ok: true }
+  | { ok: false; reason: "incorrect" }
+  | { ok: false; reason: "invalid" | "config"; error: string };
 
 function invalidInput(message: string | undefined): ActionResult {
   return { ok: false, error: message ?? "Invalid input" };
@@ -36,6 +43,38 @@ function mutationFailure(
     ok: false,
     error: error instanceof Error ? error.message : fallback,
   };
+}
+
+/** Never log or return either password. */
+export async function verifyPasswordAction(
+  password: string,
+): Promise<VerifyPasswordResult> {
+  const expected = passwordSchema.safeParse(process.env.APP_PASSWORD);
+  if (!expected.success) {
+    console.error(
+      "verifyPassword failed: APP_PASSWORD is missing or not exactly 6 digits",
+    );
+    return {
+      ok: false,
+      reason: "config",
+      error:
+        "Password lock is not configured. Set APP_PASSWORD to exactly 6 digits.",
+    };
+  }
+  const parsed = passwordSchema.safeParse(password);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      reason: "invalid",
+      error: parsed.error.issues[0]?.message ?? "Invalid input",
+    };
+  }
+  // Both values passed the schema, so the buffers have equal length.
+  const matches = timingSafeEqual(
+    Buffer.from(parsed.data),
+    Buffer.from(expected.data),
+  );
+  return matches ? { ok: true } : { ok: false, reason: "incorrect" };
 }
 
 export async function createTransactionAction(

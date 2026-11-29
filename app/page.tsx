@@ -10,6 +10,9 @@ import {
   type CategoryTotal,
 } from "@/utils/format";
 
+// The password gate withholds this page while locked, so skip instant validation.
+export const instant = false;
+
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-neutral-200 p-4">

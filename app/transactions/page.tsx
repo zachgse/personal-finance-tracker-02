@@ -5,6 +5,9 @@ import Loading from "@/components/Loading";
 import TransactionList from "@/components/TransactionList";
 import { getTransactions } from "@/lib/transactions";
 
+// The password gate withholds this page while locked, so skip instant validation.
+export const instant = false;
+
 async function Transactions() {
   await connection(); // Firestore reads are not fetch: opt out of prerendering
   return <TransactionList transactions={await getTransactions()} />;
