@@ -44,15 +44,18 @@ export async function getTransactions(): Promise<Transaction[]> {
   });
 }
 
-/** Input must already be validated with transactionFormSchema. */
+/**
+ * Input must already be validated with transactionFormSchema.
+ * Returns the new document ID.
+ */
 export async function createTransaction({
   type,
   category,
   amount,
   description,
   date,
-}: TransactionFormOutput): Promise<void> {
-  await addDoc(collection(getDb(), TRANSACTIONS_COLLECTION), {
+}: TransactionFormOutput): Promise<string> {
+  const ref = await addDoc(collection(getDb(), TRANSACTIONS_COLLECTION), {
     type,
     category,
     amount,
@@ -60,6 +63,7 @@ export async function createTransaction({
     date: Timestamp.fromDate(dateFromInput(date)),
     createdAt: serverTimestamp(),
   });
+  return ref.id;
 }
 
 export class TransactionNotFoundError extends Error {
