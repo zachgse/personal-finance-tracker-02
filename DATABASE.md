@@ -36,7 +36,9 @@ Defined once in `CATEGORIES` (`types/transaction.ts`) and mirrored in `firestore
 |---|---|---|
 | Dashboard and transaction list | `query(collection(db, "transactions"), orderBy("date", "desc"))` | Automatic single-field index |
 
-Dashboard totals, category breakdown and recent items are derived from that one read. This reads every document and becomes costly as the collection grows. Upgrade path: aggregation queries (`getAggregateFromServer` with `sum`/`count`) for totals, and `limit` plus `startAfter` cursors for the list. Filtering by `type` or `category` combined with `orderBy("date")` will need composite indexes in `firestore.indexes.json`.
+Both pages render that read on the server, then subscribe to the same query in the browser with `onSnapshot` (`subscribeToTransactions` in `lib/transactions.ts`), so new, edited and deleted records appear without a reload. Cached snapshots (`metadata.fromCache`) are ignored. Each subscription reads every document again, then one read per added or changed document.
+
+Dashboard totals, category breakdown and recent items are derived from the same list. This reads every document and becomes costly as the collection grows. Upgrade path: aggregation queries (`getAggregateFromServer` with `sum`/`count`) for totals, and `limit` plus `startAfter` cursors for the list. Filtering by `type` or `category` combined with `orderBy("date")` will need composite indexes in `firestore.indexes.json`.
 
 ## Application contract
 

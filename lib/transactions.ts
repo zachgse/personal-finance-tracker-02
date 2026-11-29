@@ -5,12 +5,16 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
   serverTimestamp,
   Timestamp,
   updateDoc,
+  type FirestoreError,
+  type QueryDocumentSnapshot,
+  type Unsubscribe,
 } from "firebase/firestore";
 import { getDb } from "@/lib/firebase";
 import {
@@ -21,27 +25,52 @@ import {
 import { dateFromInput } from "@/utils/format";
 import type { TransactionFormOutput } from "@/utils/transactionSchema";
 
-export async function getTransactions(): Promise<Transaction[]> {
-  const snap = await getDocs(
-    query(
-      collection(getDb(), TRANSACTIONS_COLLECTION),
-      orderBy("date", "desc"),
-    ),
+function transactionsQuery() {
+  return query(
+    collection(getDb(), TRANSACTIONS_COLLECTION),
+    orderBy("date", "desc"),
   );
-  return snap.docs.map((s) => {
-    const d = s.data() as TransactionDoc; // single boundary cast (DATABASE.md)
-    // Listed explicitly: rows are passed to Client Components, so unexpected
-    // stored fields must not leak into the serialized object.
-    return {
-      id: s.id,
-      type: d.type,
-      category: d.category,
-      amount: d.amount,
-      description: d.description,
-      date: d.date.toDate().toISOString(),
-      createdAt: d.createdAt ? d.createdAt.toDate().toISOString() : null,
-    } as Transaction;
-  });
+}
+
+function toTransaction(s: QueryDocumentSnapshot): Transaction {
+  const d = s.data() as TransactionDoc; // single boundary cast (DATABASE.md)
+  // Listed explicitly: rows are passed to Client Components, so unexpected
+  // stored fields must not leak into the serialized object.
+  return {
+    id: s.id,
+    type: d.type,
+    category: d.category,
+    amount: d.amount,
+    description: d.description,
+    date: d.date.toDate().toISOString(),
+    createdAt: d.createdAt ? d.createdAt.toDate().toISOString() : null,
+  } as Transaction;
+}
+
+export async function getTransactions(): Promise<Transaction[]> {
+  const snap = await getDocs(transactionsQuery());
+  return snap.docs.map(toTransaction);
+}
+
+/**
+ * Calls `onChange` with the full list whenever the server reports it, including
+ * after a transaction is created. Returns the unsubscribe function.
+ */
+export function subscribeToTransactions(
+  onChange: (transactions: Transaction[]) => void,
+  onError: (error: FirestoreError) => void,
+): Unsubscribe {
+  return onSnapshot(
+    transactionsQuery(),
+    // Needed to be told when a cached result is confirmed by the server.
+    { includeMetadataChanges: true },
+    (snap) => {
+      // Offline, a cached result can be empty or partial and would show wrong totals.
+      if (snap.metadata.fromCache) return;
+      onChange(snap.docs.map(toTransaction));
+    },
+    onError,
+  );
 }
 
 /**

@@ -4,8 +4,11 @@ import { formatCurrency, formatDate } from "@/utils/format";
 
 export default function TransactionList({
   transactions,
+  editable = false,
 }: {
   transactions: Transaction[];
+  /** Shows the edit and delete buttons on each row. */
+  editable?: boolean;
 }) {
   if (transactions.length === 0) {
     return (
@@ -39,7 +42,7 @@ export default function TransactionList({
               {t.type === "Saving" ? "+" : "-"}
               {formatCurrency(t.amount)}
             </p>
-            <TransactionActions transaction={t} />
+            {editable && <TransactionActions transaction={t} />}
           </div>
         </li>
       ))}
