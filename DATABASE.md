@@ -13,7 +13,7 @@ Document IDs are Firestore auto-generated IDs (`addDoc`). The collection is crea
 | `amount` | number | yes | `> 0` and `< 1e12` |
 | `description` | string | yes | 1–200 characters |
 | `date` | Timestamp | yes | User-selected transaction date |
-| `createdAt` | Timestamp | yes | Set with `serverTimestamp()` on create |
+| `createdAt` | Timestamp | yes | Set with `serverTimestamp()` on create; never changes afterwards |
 
 No other fields are allowed. The document ID is not stored in the document; it is read from the snapshot (`Transaction.id`).
 
@@ -42,7 +42,7 @@ Dashboard totals, category breakdown and recent items are derived from that one 
 
 The app code must follow this exactly so the rules never reject a valid form submission.
 
-### Write
+### Create
 
 ```ts
 await addDoc(collection(db, TRANSACTIONS_COLLECTION), {
@@ -53,6 +53,69 @@ await addDoc(collection(db, TRANSACTIONS_COLLECTION), {
 ```
 
 No other fields (no `id`, no `undefined` values). Do not write from `Transaction`; build the object from form values.
+
+### Document ID (update and delete)
+
+`id` is `Transaction.id`. It reaches the server from the client, so before calling `doc()` check that it is a non-empty string without `/`. Always address the document as `doc(db, TRANSACTIONS_COLLECTION, id)`.
+
+### Update
+
+```ts
+await updateDoc(doc(db, TRANSACTIONS_COLLECTION, id), {
+  type, category, amount, description: description.trim(),
+  date: Timestamp.fromDate(dateFromInput(dateStr)),
+});
+```
+
+- Validate the input with the same schema as create (see validation limits below).
+- Write all five editable fields every time, so `type` and `category` always change together.
+- `createdAt` is preserved by leaving it out: `updateDoc` only touches the listed fields. Never send `createdAt`, neither `serverTimestamp()` (rejected) nor a value rebuilt from the ISO string (millisecond precision, so it differs from the stored Timestamp and is rejected).
+- No `id` or other extra fields, and no spreading of a `Transaction` object.
+- Do not use `setDoc` for edits. Without `merge` it replaces the document and drops `createdAt`, which the rules reject.
+- Prefill the date input with `transaction.date.slice(0, 10)` (the UTC calendar day), not today's date.
+- The rules validate the whole resulting document. A document made outside these rules (console or Admin tools) with extra, missing or invalid fields rejects updates unless the write leaves it fully valid; extra fields or a missing `createdAt` cannot be fixed by the call above. It can still be deleted.
+- Concurrent edits are not detected; the last write wins.
+
+**Missing document:** `updateDoc` never creates a document. The promise rejects with a `FirebaseError`. Under these rules expect `permission-denied` (neither the create nor the update rule passes for a missing document); `not-found` is also possible and must be handled the same way. `permission-denied` can also mean invalid data, so do not map the code straight to "deleted". On either code, check existence (reads are allowed):
+
+```ts
+const ref = doc(db, TRANSACTIONS_COLLECTION, id);
+try {
+  await updateDoc(ref, data);
+} catch (error) {
+  if (
+    error instanceof FirebaseError && // from "firebase/app"
+    (error.code === "not-found" || error.code === "permission-denied") &&
+    !(await getDoc(ref)).exists()
+  ) {
+    // report: this transaction no longer exists
+  }
+  throw error; // otherwise a real failure; never swallow it
+}
+```
+
+Replace the comment with a `throw` of an app-level "not found" error (or an equivalent failure result).
+
+### Delete
+
+`deleteDoc` on a missing document **succeeds silently** under these rules (`allow delete: if true`), so it cannot report that the record was already gone. Delete inside a transaction instead:
+
+```ts
+const ref = doc(db, TRANSACTIONS_COLLECTION, id);
+await runTransaction(db, async (tx) => {
+  const snap = await tx.get(ref);
+  if (!snap.exists()) {
+    throw new Error("This transaction no longer exists.");
+  }
+  tx.delete(ref);
+});
+```
+
+This costs one read plus one delete. A resolved promise means this call deleted the document. A rejection is either the missing-document error or a Firestore failure; surface both. Deletion is permanent (no soft delete or history).
+
+### After update or delete
+
+Totals and breakdowns are derived at read time, so no other documents need writing. The app must refetch or revalidate every view that shows transactions, including after a "no longer exists" result, because the displayed list is stale.
 
 ### Validation limits (Zod must mirror)
 
@@ -96,10 +159,18 @@ Totals: `sum(amount)` per `type`; balance = savings - expenses; category breakdo
 
 ## Security Rules (`firestore.rules`)
 
-- `transactions`: read allowed; create allowed only when the document passes field, type, category, amount, description and date validation and `createdAt == request.time`; update and delete denied.
-- All other paths are denied.
+| Operation on `transactions` | Rule |
+|---|---|
+| read | Allowed |
+| create | Field, type, category, amount, description and date validation, and `createdAt == request.time` |
+| update | Same validation on the resulting document, and `createdAt == resource.data.createdAt` |
+| delete | Allowed without conditions |
 
-**Limitation:** the app has no authentication. Anyone with the project's public Firebase config can read all transactions and create valid ones. The config is not a secret and gives no access control. Add Firebase Authentication and per-user rules before storing real data. App Check reduces abuse but does not replace authorization.
+All other paths are denied.
+
+**Limitation:** the app has no authentication. Anyone with the project's public Firebase config can read, create, edit and delete all transactions. Validation limits the shape of written data, not who writes it, so a third party can overwrite or permanently erase every record. Unauthenticated update and delete were explicitly approved. The config is not a secret and gives no access control. Add Firebase Authentication and per-user rules before storing real data. App Check reduces abuse but does not replace authorization. Consider scheduled backups or point-in-time recovery if losing records matters.
+
+Rule changes take effect only after deployment. Until then, the previously deployed rules apply and may reject edits and deletes.
 
 ## Deploy
 

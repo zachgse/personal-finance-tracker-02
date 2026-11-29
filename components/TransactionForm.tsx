@@ -3,9 +3,13 @@
 import clsx from "clsx";
 import { useForm, useWatch, type FieldErrors, type Resolver } from "react-hook-form";
 import { toast } from "react-toastify";
-import { createTransactionAction } from "@/app/actions";
+import { createTransactionAction, updateTransactionAction } from "@/app/actions";
 import Button from "@/components/Button";
-import { CATEGORIES, TRANSACTION_TYPES } from "@/types/transaction";
+import {
+  CATEGORIES,
+  TRANSACTION_TYPES,
+  type Transaction,
+} from "@/types/transaction";
 import { todayInputValue } from "@/utils/format";
 import {
   transactionFormSchema,
@@ -43,7 +47,35 @@ function FieldError({ message }: { message?: string }) {
   return message ? <p className="mt-1 text-xs text-red-500">{message}</p> : null;
 }
 
-export default function TransactionForm({ onSuccess }: { onSuccess: () => void }) {
+function defaultValuesFor(transaction?: Transaction): TransactionFormInput {
+  if (!transaction) {
+    return {
+      type: "Expense",
+      category: "",
+      amount: "",
+      description: "",
+      date: todayInputValue(),
+    };
+  }
+  return {
+    type: transaction.type,
+    category: transaction.category,
+    amount: String(transaction.amount),
+    description: transaction.description,
+    date: transaction.date.slice(0, 10), // UTC calendar day (DATABASE.md)
+  };
+}
+
+interface TransactionFormProps {
+  /** Edits this transaction when provided; otherwise adds a new one. */
+  transaction?: Transaction;
+  onSuccess: () => void;
+}
+
+export default function TransactionForm({
+  transaction,
+  onSuccess,
+}: TransactionFormProps) {
   const {
     register,
     handleSubmit,
@@ -53,22 +85,20 @@ export default function TransactionForm({ onSuccess }: { onSuccess: () => void }
     formState: { errors, isSubmitting },
   } = useForm<TransactionFormInput, unknown, TransactionFormOutput>({
     resolver,
-    defaultValues: {
-      type: "Expense",
-      category: "",
-      amount: "",
-      description: "",
-      date: todayInputValue(),
-    },
+    defaultValues: defaultValuesFor(transaction),
   });
   const type = useWatch({ control, name: "type" });
 
   const onSubmit = async () => {
     try {
       // Send raw form values; the server action re-validates them.
-      const result = await createTransactionAction(getValues());
+      const result = transaction
+        ? await updateTransactionAction(transaction.id, getValues())
+        : await createTransactionAction(getValues());
       if (result.ok) {
-        toast.success("Transaction created");
+        toast.success(
+          transaction ? "Transaction updated" : "Transaction created",
+        );
         onSuccess();
       } else {
         toast.error(result.error);
@@ -161,7 +191,11 @@ export default function TransactionForm({ onSuccess }: { onSuccess: () => void }
       </div>
 
       <Button type="submit" loading={isSubmitting} className="w-full">
-        {isSubmitting ? "Saving..." : "Add transaction"}
+        {isSubmitting
+          ? "Saving..."
+          : transaction
+            ? "Save changes"
+            : "Add transaction"}
       </Button>
     </form>
   );

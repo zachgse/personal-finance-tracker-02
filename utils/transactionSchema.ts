@@ -42,6 +42,12 @@ export const transactionFormSchema = z
     }
   });
 
+/** Firestore document ID received from the client (update and delete). */
+export const transactionIdSchema = z
+  .string()
+  .min(1, "Invalid transaction ID")
+  .refine((id) => !id.includes("/"), "Invalid transaction ID");
+
 /** Raw form values (strings). */
 export type TransactionFormInput = z.input<typeof transactionFormSchema>;
 /** Parsed values. */

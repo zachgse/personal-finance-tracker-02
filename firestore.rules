@@ -1,10 +1,13 @@
 rules_version = '2';
 
 // SECURITY LIMITATION: this app has no authentication. Anyone who has the
-// project's public Firebase config can read every transaction and create new
-// ones (subject to the validation below). The Firebase config is NOT a secret
-// and does NOT provide access control. Add Firebase Authentication and scope
-// documents to request.auth.uid before using this with real data.
+// project's public Firebase config can read, create, edit and delete every
+// transaction. Creates and edits must pass the validation below, but that only
+// checks the shape of the data, not who is writing it. Deletes are unrestricted,
+// so all records can be overwritten or permanently erased by a third party.
+// The Firebase config is NOT a secret and does NOT provide access control.
+// Add Firebase Authentication and scope documents to request.auth.uid before
+// using this with real data.
 // App Check can reduce abuse but is not a replacement for authorization.
 
 service cloud.firestore {
@@ -18,6 +21,7 @@ service cloud.firestore {
                 && category in ['Clothing', 'Food', 'Transportation', 'Entertainment', 'Games', 'Bills', 'Other']);
     }
 
+    // Shared by create and update. Each of those also constrains createdAt.
     function validTransaction(data) {
       return data.keys().hasAll(['type', 'category', 'amount', 'description', 'date', 'createdAt'])
           && data.keys().hasOnly(['type', 'category', 'amount', 'description', 'date', 'createdAt'])
@@ -31,15 +35,19 @@ service cloud.firestore {
           && data.description is string
           && data.description.size() >= 1
           && data.description.size() <= 200
-          && data.date is timestamp
-          && data.createdAt == request.time;
+          && data.date is timestamp;
     }
 
     match /transactions/{transactionId} {
       allow read: if true;
-      allow create: if validTransaction(request.resource.data);
-      // Transactions are immutable for now.
-      allow update, delete: if false;
+      allow create: if validTransaction(request.resource.data)
+          && request.resource.data.createdAt == request.time;
+      // request.resource.data is the whole document as it would be after the
+      // write, so partial updates are validated too. createdAt is immutable.
+      allow update: if validTransaction(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt;
+      // Unauthenticated delete, explicitly approved. See limitation above.
+      allow delete: if true;
     }
 
     // Everything else is denied by default (no other match blocks).
